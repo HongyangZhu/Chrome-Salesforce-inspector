@@ -286,7 +286,7 @@ interface ScrollTable {
   void dataChange(Table newData); // Must be called whenever the data changes. (even if it is the same object)
 }
 */
-export function initScrollTable(scroller) {
+export function initScrollTable(scroller, options = {}) {
   let data = null;
   let scrolled = document.createElement("div");
   scrolled.className = "scrolltable-scrolled";
@@ -454,6 +454,9 @@ export function initScrollTable(scroller) {
     scrolled.style.width = totalWidth + "px";
 
     let table = document.createElement("table");
+    let tr_label = document.createElement("tr");
+    tr_label.className = "scrolltable-row";
+
     let cellsVisible = false;
     for (let r = firstRowIdx; r < lastRowIdx; r++) {
       if (rowVisible[r] == 0) {
@@ -475,6 +478,24 @@ export function initScrollTable(scroller) {
         td.style.minWidth = colWidths[c] + "px";
         td.style.height = rowHeights[r] + "px"; // min-height does not work on table cells, but height acts as min-height
         renderCell(data, cell, td);
+        if (r < headerRows && options.onHeaderCell) {
+          options.onHeaderCell(c, td);
+        }
+        if (typeof window.fieldLabelMap !== "undefined" && (r < headerRows || c < headerCols)) {
+          let td_label = document.createElement("td");
+          let label = window.fieldLabelMap.get(td.textContent);
+          // if (typeof label === "undefined") {
+          //   for (let [key, value] of window.fieldLabelMap.entries()) {
+          //     if (key.includes(td.textContent)) {
+          //       console.log(`匹配项: ${key} => ${value}`);
+          //       label = value;
+          //     }
+          //   }
+          // }
+          td_label.textContent = typeof label === "undefined" ? "-" : label;
+          td_label.className = "scrolltable-cell";
+          tr_label.appendChild(td_label);
+        }
         tr.appendChild(td);
         cellsVisible = true;
       }
@@ -482,36 +503,39 @@ export function initScrollTable(scroller) {
     }
     table.style.top = firstRowTop + "px";
     table.style.left = firstColLeft + "px";
+    if (typeof window.fieldLabelMap !== 'undefined') {
+      table.insertBefore(tr_label, table.firstChild);
+    }
     scrolled.appendChild(table);
     // Before this point we invalidate style and layout. After this point we recalculate style and layout, and we do not invalidate them again.
-    if (cellsVisible) {
-      let tr = table.firstElementChild;
-      for (let r = firstRowIdx; r < lastRowIdx; r++) {
-        if (rowVisible[r] == 0) {
-          continue;
-        }
-        let rowRect = tr.firstElementChild.getBoundingClientRect();
-        let oldHeight = rowHeights[r];
-        let newHeight = Math.max(oldHeight, rowRect.height);
-        rowHeights[r] = newHeight;
-        totalHeight += newHeight - oldHeight;
-        lastRowTop += newHeight - oldHeight;
-        tr = tr.nextElementSibling;
-      }
-      let td = table.firstElementChild.firstElementChild;
-      for (let c = firstColIdx; c < lastColIdx; c++) {
-        if (colVisible[c] == 0) {
-          continue;
-        }
-        let colRect = td.getBoundingClientRect();
-        let oldWidth = colWidths[c];
-        let newWidth = Math.max(oldWidth, colRect.width);
-        colWidths[c] = newWidth;
-        totalWidth += newWidth - oldWidth;
-        lastColLeft += newWidth - oldWidth;
-        td = td.nextElementSibling;
-      }
-    }
+    // if (cellsVisible) {
+    //   let tr = table.firstElementChild;
+    //   for (let r = firstRowIdx; r < lastRowIdx; r++) {
+    //     if (rowVisible[r] == 0) {
+    //       continue;
+    //     }
+    //     let rowRect = tr.firstElementChild.getBoundingClientRect();
+    //     let oldHeight = rowHeights[r];
+    //     let newHeight = Math.max(oldHeight, rowRect.height);
+    //     rowHeights[r] = newHeight;
+    //     totalHeight += newHeight - oldHeight;
+    //     lastRowTop += newHeight - oldHeight;
+    //     tr = tr.nextElementSibling;
+    //   }
+    //   let td = table.firstElementChild.firstElementChild;
+    //   for (let c = firstColIdx; c < lastColIdx; c++) {
+    //     if (colVisible[c] == 0) {
+    //       continue;
+    //     }
+    //     let colRect = td.getBoundingClientRect();
+    //     let oldWidth = colWidths[c];
+    //     let newWidth = Math.max(oldWidth, colRect.width);
+    //     colWidths[c] = newWidth;
+    //     totalWidth += newWidth - oldWidth;
+    //     lastColLeft += newWidth - oldWidth;
+    //     td = td.nextElementSibling;
+    //   }
+    // }
   }
 
   dataChange(null);

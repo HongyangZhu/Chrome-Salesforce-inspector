@@ -73,6 +73,7 @@ class Model {
     this.winInnerHeight = 0;
     this.queryAll = false;
     this.queryTooling = false;
+    this.ShowLabel = false;
     this.autocompleteResults = {sobjectName: "", title: "\u00A0", results: []};
     this.autocompleteClick = null;
     this.isWorking = false;
@@ -85,6 +86,8 @@ class Model {
     this.selectedSavedEntry = null;
     this.expandAutocomplete = false;
     this.resultsFilter = "";
+    this.sortColumn = null;
+    this.sortDirection = "asc";
     this.autocompleteState = "";
     this.autocompleteProgress = {};
     this.exportProgress = {};
@@ -116,6 +119,18 @@ class Model {
     // Recalculate visibility
     this.exportedData.updateVisibility();
     this.updatedExportedData();
+  }
+  sortBy(colIdx) {
+    if (this.sortColumn === colIdx) {
+      this.sortDirection = this.sortDirection === "asc" ? "desc" : "asc";
+    } else {
+      this.sortColumn = colIdx;
+      this.sortDirection = "asc";
+    }
+    if (this.exportedData) {
+      this.exportedData.sortData(this.sortColumn, this.sortDirection);
+      this.updatedExportedData();
+    }
   }
   setQueryInput(queryInput) {
     this.queryInput = queryInput;
@@ -172,6 +187,14 @@ class Model {
     return this.exportedData != null;
   }
   copyAsExcel() {
+    // if (typeof window.fieldLabelMap !== 'undefined') {
+    //   const labelArray = new Array();
+    //   for (const tr of this.exportedData.table[0]) {
+    //     console.log(tr);
+    //     labelArray.push(typeof window.fieldLabelMap.get(tr) === "undefined" ? "-" : window.fieldLabelMap.get(tr));
+    //   }
+    //   this.exportedData.table.unshift(labelArray);
+    // }
     copyToClipboard(this.exportedData.csvSerialize("\t"));
   }
   copyAsCsv() {
@@ -227,6 +250,7 @@ class Model {
    * Supports subqueries in where clauses, but not in select clauses.
    */
   queryAutocompleteHandler(e = {}) {
+    console.log(" <------------- queryAutocompleteHandler ------------->");
     let vm = this; // eslint-disable-line consistent-this
     let useToolingApi = vm.queryTooling;
     let query = vm.queryInput.value;
@@ -677,6 +701,14 @@ class Model {
           .toArray()
           .sort(resultsSort)
       };
+      if (sobjectDescribe.fields) {
+        const fieldLabelMap = new Map();
+        sobjectDescribe.fields.forEach(item => {
+          fieldLabelMap.set(item.name, item.label);
+        });
+        window.fieldLabelMap = fieldLabelMap;
+        console.log('🚀 window.fieldLabelMap : ', window.fieldLabelMap)
+      }
       return;
     }
   }
@@ -836,6 +868,20 @@ function RecordTable(vm) {
       for (let r = 1/* always show header */; r < rt.table.length; r++) {
         rt.rowVisibilities[r] = isVisible(rt.table[r], filter);
       }
+    },
+    sortData(colIdx, direction) {
+      if (rt.table.length <= 1) return;
+      let combined = rt.table.slice(1).map((row, i) => ({row, vis: rt.rowVisibilities[i + 1]}));
+      combined.sort((a, b) => {
+        let av = a.row[colIdx] != null ? a.row[colIdx] : "";
+        let bv = b.row[colIdx] != null ? b.row[colIdx] : "";
+        let cmp = String(av).localeCompare(String(bv), undefined, {numeric: true, sensitivity: "base"});
+        return direction === "asc" ? cmp : -cmp;
+      });
+      for (let i = 0; i < combined.length; i++) {
+        rt.table[i + 1] = combined[i].row;
+        rt.rowVisibilities[i + 1] = combined[i].vis;
+      }
     }
   };
   return rt;
@@ -848,6 +894,7 @@ class App extends React.Component {
     super(props);
     this.onQueryAllChange = this.onQueryAllChange.bind(this);
     this.onQueryToolingChange = this.onQueryToolingChange.bind(this);
+    this.onShowLabelChange = this.onShowLabelChange.bind(this);
     this.onSelectHistoryEntry = this.onSelectHistoryEntry.bind(this);
     this.onClearHistory = this.onClearHistory.bind(this);
     this.onSelectSavedEntry = this.onSelectSavedEntry.bind(this);
@@ -874,6 +921,12 @@ class App extends React.Component {
   onQueryToolingChange(e) {
     let {model} = this.props;
     model.queryTooling = e.target.checked;
+    model.queryAutocompleteHandler();
+    model.didUpdate();
+  }
+  onShowLabelChange(e) {
+    let {model} = this.props;
+    model.ShowLabel = e.target.checked;
     model.queryAutocompleteHandler();
     model.didUpdate();
   }
@@ -1000,7 +1053,6 @@ class App extends React.Component {
   componentDidMount() {
     let {model} = this.props;
     let queryInput = this.refs.query;
-
     model.setQueryInput(queryInput);
 
     function queryAutocompleteEvent() {
@@ -1030,7 +1082,20 @@ class App extends React.Component {
       }
     });
 
-    this.scrollTable = initScrollTable(this.refs.scroller);
+    this.scrollTable = initScrollTable(this.refs.scroller, {
+      onHeaderCell: (colIdx, td) => {
+        let btn = document.createElement("button");
+        btn.className = "sort-btn";
+        let isSorted = model.sortColumn === colIdx;
+        btn.textContent = isSorted ? (model.sortDirection === "asc" ? " ▲" : " ▼") : " ⇅";
+        btn.title = "Sort by this column";
+        btn.addEventListener("click", e => {
+          e.stopPropagation();
+          model.sortBy(colIdx);
+        });
+        td.appendChild(btn);
+      }
+    });
     model.resultTableCallback = this.scrollTable.dataChange;
 
     let recalculateHeight = this.recalculateSize.bind(this);
@@ -1085,6 +1150,11 @@ class App extends React.Component {
           h("input", {type: "checkbox", checked: model.queryTooling, onChange: this.onQueryToolingChange, disabled: model.queryAll}),
           " ",
           h("span", {}, "Use Tooling API?")
+        ),
+        h("label", {title: ""},
+          h("input", {type: "checkbox", checked: model.ShowLabel, onChange: this.onShowLabelChange, disabled: model.queryAll}),
+          " ",
+          h("span", {}, "Show label?")
         ),
         h("label", {},
           h("select", {value: JSON.stringify(model.selectedHistoryEntry), onChange: this.onSelectHistoryEntry, className: "query-history"},

@@ -1,6 +1,18 @@
 * {
   box-sizing: border-box;
 }
+.sort-btn {
+  background: none;
+  border: none;
+  cursor: pointer;
+  font-size: 10px;
+  padding: 0 2px;
+  opacity: 0.6;
+  vertical-align: middle;
+}
+.sort-btn:hover {
+  opacity: 1;
+}
 html, body, #root, [data-reactroot] {
   height: 100%;
 }
