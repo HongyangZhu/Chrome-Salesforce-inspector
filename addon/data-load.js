@@ -478,9 +478,6 @@ export function initScrollTable(scroller, options = {}) {
         td.style.minWidth = colWidths[c] + "px";
         td.style.height = rowHeights[r] + "px"; // min-height does not work on table cells, but height acts as min-height
         renderCell(data, cell, td);
-        if (r < headerRows && options.onHeaderCell) {
-          options.onHeaderCell(c, td);
-        }
         if (typeof window.fieldLabelMap !== "undefined" && (r < headerRows || c < headerCols)) {
           let td_label = document.createElement("td");
           let label = window.fieldLabelMap.get(td.textContent);
@@ -495,6 +492,9 @@ export function initScrollTable(scroller, options = {}) {
           td_label.textContent = typeof label === "undefined" ? "-" : label;
           td_label.className = "scrolltable-cell";
           tr_label.appendChild(td_label);
+        }
+        if (r < headerRows && options.onHeaderCell) {
+          options.onHeaderCell(c, td);
         }
         tr.appendChild(td);
         cellsVisible = true;
