@@ -75,6 +75,7 @@ class Model {
     this.queryTooling = false;
     this.ShowLabel = false;
     this.autocompleteResults = {sobjectName: "", title: "\u00A0", results: []};
+    this.autocompleteSelectedIndex = -1;
     this.autocompleteClick = null;
     this.isWorking = false;
     this.exportStatus = "Ready";
@@ -264,6 +265,7 @@ class Model {
       return;
     }
     vm.autocompleteState = newAutocompleteState;
+    vm.autocompleteSelectedIndex = -1;
 
     // Cancel any async operation since its results will no longer be relevant.
     if (vm.autocompleteProgress.abort) {
@@ -1072,6 +1074,38 @@ class App extends React.Component {
         e.preventDefault();
         model.queryAutocompleteHandler({ctrlSpace: true});
         model.didUpdate();
+        return;
+      }
+      // Keyboard navigation for autocomplete (Tab/Shift+Tab to avoid conflicting with textarea cursor movement)
+      let results = model.autocompleteResults.results;
+      if (results.length === 0) return;
+      if (e.key == "Tab" && !e.ctrlKey) {
+        e.preventDefault();
+        if (e.shiftKey) {
+          model.autocompleteSelectedIndex = (model.autocompleteSelectedIndex - 1 + results.length) % results.length;
+        } else {
+          // Wrap around: last item → first item
+          model.autocompleteSelectedIndex = (model.autocompleteSelectedIndex + 1) % results.length;
+        }
+        model.didUpdate();
+      } else if ((e.key == "ArrowRight" || e.key == "ArrowDown") && model.autocompleteSelectedIndex >= 0) {
+        // Only intercept arrow keys when an autocomplete item is already focused, wrap at end
+        e.preventDefault();
+        model.autocompleteSelectedIndex = (model.autocompleteSelectedIndex + 1) % results.length;
+        model.didUpdate();
+      } else if ((e.key == "ArrowLeft" || e.key == "ArrowUp") && model.autocompleteSelectedIndex >= 0) {
+        // Only intercept arrow keys when an autocomplete item is already focused
+        e.preventDefault();
+        model.autocompleteSelectedIndex = (model.autocompleteSelectedIndex - 1 + results.length) % results.length;
+        model.didUpdate();
+      } else if (e.key == "Enter" && !e.ctrlKey && model.autocompleteSelectedIndex >= 0) {
+        e.preventDefault();
+        model.autocompleteClick(results[model.autocompleteSelectedIndex]);
+        model.didUpdate();
+      } else if (e.key == "Escape") {
+        model.autocompleteSelectedIndex = -1;
+        model.autocompleteResults = {...model.autocompleteResults, results: []};
+        model.didUpdate();
       }
     });
     addEventListener("keydown", e => {
@@ -1120,6 +1154,10 @@ class App extends React.Component {
   }
   componentDidUpdate() {
     this.recalculateSize();
+    let selectedEl = this.refs.selectedItem;
+    if (selectedEl) {
+      selectedEl.scrollIntoView({block: "nearest"});
+    }
   }
   recalculateSize() {
     // Investigate if we can use the IntersectionObserver API here instead, once it is available.
@@ -1180,8 +1218,13 @@ class App extends React.Component {
           h("span", {className: "autocomplete-results"},
             h("span", {}, model.autocompleteResults.title),
             " ",
-            model.autocompleteResults.results.map(r =>
-              h("span", {key: r.value}, h("a", {title: r.title, onClick: e => { e.preventDefault(); model.autocompleteClick(r); model.didUpdate(); }, href: "about:blank"}, `${r.value}_${r.title}`), " ")
+            model.autocompleteResults.results.map((r, idx) =>
+              h("span", {key: r.value, className: model.autocompleteSelectedIndex === idx ? "autocomplete-item autocomplete-selected" : "autocomplete-item", ref: model.autocompleteSelectedIndex === idx ? "selectedItem" : null},
+                h("a", {onClick: e => { e.preventDefault(); model.autocompleteClick(r); model.didUpdate(); }, href: "about:blank"},
+                  r.value,
+                  r.title && r.title !== r.value ? h("span", {className: "autocomplete-item-title"}, " (" + r.title + ")") : null
+                ),
+                " ")
             )
           ),
           h("a", {className: "char-btn", hidden: !model.autocompleteResults.sobjectName, href: model.showDescribeUrl(), title: "Show field info for the " + model.autocompleteResults.sobjectName + " object"}, "i"),

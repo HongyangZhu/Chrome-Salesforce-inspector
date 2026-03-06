@@ -154,6 +154,13 @@ h1 {
 }
 .autocomplete-box {
   display: flex;
+  align-items: flex-start;
+  margin-top: 4px;
+  background: #f0f4f8;
+  border: 1px solid #c5cdd6;
+  border-radius: 5px;
+  padding: 4px 6px;
+  min-height: 26px;
   white-space: nowrap;
 }
 .autocomplete-box.expanded {
@@ -162,6 +169,8 @@ h1 {
 .autocomplete-results {
   flex: 1 1 0;
   overflow: hidden;
+  font-size: 12px;
+  line-height: 1.8;
 }
 #spinner {
   position: absolute;
@@ -191,4 +200,41 @@ h1 {
 }
 .result-status {
   float: right;
+}
+.autocomplete-item {
+  display: inline-block;
+  margin: 1px 2px;
+}
+.autocomplete-item a {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 4px;
+  border: 1px solid #d0d5da;
+  background: #fff;
+  color: #1a1a1a;
+  text-decoration: none;
+  font-size: 12px;
+  line-height: 1.6;
+  transition: background 0.15s, border-color 0.15s;
+}
+.autocomplete-item a:hover {
+  background: #e8f0fe;
+  border-color: #0070d2;
+  color: #0070d2;
+}
+.autocomplete-selected a {
+  background-color: #0070d2;
+  border-color: #005fb2;
+  color: white;
+}
+.autocomplete-selected a:hover {
+  background-color: #005fb2;
+  color: white;
+}
+.autocomplete-item-title {
+  color: #666;
+  font-size: 0.88em;
+}
+.autocomplete-selected .autocomplete-item-title {
+  color: #cce;
 }
