@@ -10,3 +10,4 @@ target/
 yarn.lock
 addon/manifest.json
 .sfdx/
+.claude/
