@@ -73,7 +73,9 @@ class Model {
     this.winInnerHeight = 0;
     this.queryAll = false;
     this.queryTooling = false;
+    this.ShowLabel = false;
     this.autocompleteResults = {sobjectName: "", title: "\u00A0", results: []};
+    this.autocompleteSelectedIndex = -1;
     this.autocompleteClick = null;
     this.isWorking = false;
     this.exportStatus = "Ready";
@@ -85,6 +87,8 @@ class Model {
     this.selectedSavedEntry = null;
     this.expandAutocomplete = false;
     this.resultsFilter = "";
+    this.sortColumn = null;
+    this.sortDirection = "asc";
     this.autocompleteState = "";
     this.autocompleteProgress = {};
     this.exportProgress = {};
@@ -116,6 +120,18 @@ class Model {
     // Recalculate visibility
     this.exportedData.updateVisibility();
     this.updatedExportedData();
+  }
+  sortBy(colIdx) {
+    if (this.sortColumn === colIdx) {
+      this.sortDirection = this.sortDirection === "asc" ? "desc" : "asc";
+    } else {
+      this.sortColumn = colIdx;
+      this.sortDirection = "asc";
+    }
+    if (this.exportedData) {
+      this.exportedData.sortData(this.sortColumn, this.sortDirection);
+      this.updatedExportedData();
+    }
   }
   setQueryInput(queryInput) {
     this.queryInput = queryInput;
@@ -172,6 +188,14 @@ class Model {
     return this.exportedData != null;
   }
   copyAsExcel() {
+    // if (typeof window.fieldLabelMap !== 'undefined') {
+    //   const labelArray = new Array();
+    //   for (const tr of this.exportedData.table[0]) {
+    //     console.log(tr);
+    //     labelArray.push(typeof window.fieldLabelMap.get(tr) === "undefined" ? "-" : window.fieldLabelMap.get(tr));
+    //   }
+    //   this.exportedData.table.unshift(labelArray);
+    // }
     copyToClipboard(this.exportedData.csvSerialize("\t"));
   }
   copyAsCsv() {
@@ -227,6 +251,7 @@ class Model {
    * Supports subqueries in where clauses, but not in select clauses.
    */
   queryAutocompleteHandler(e = {}) {
+    console.log(" <------------- queryAutocompleteHandler ------------->");
     let vm = this; // eslint-disable-line consistent-this
     let useToolingApi = vm.queryTooling;
     let query = vm.queryInput.value;
@@ -240,6 +265,7 @@ class Model {
       return;
     }
     vm.autocompleteState = newAutocompleteState;
+    vm.autocompleteSelectedIndex = -1;
 
     // Cancel any async operation since its results will no longer be relevant.
     if (vm.autocompleteProgress.abort) {
@@ -677,6 +703,14 @@ class Model {
           .toArray()
           .sort(resultsSort)
       };
+      if (sobjectDescribe.fields) {
+        const fieldLabelMap = new Map();
+        sobjectDescribe.fields.forEach(item => {
+          fieldLabelMap.set(item.name, item.label);
+        });
+        window.fieldLabelMap = fieldLabelMap;
+        console.log('🚀 window.fieldLabelMap : ', window.fieldLabelMap)
+      }
       return;
     }
   }
@@ -836,6 +870,20 @@ function RecordTable(vm) {
       for (let r = 1/* always show header */; r < rt.table.length; r++) {
         rt.rowVisibilities[r] = isVisible(rt.table[r], filter);
       }
+    },
+    sortData(colIdx, direction) {
+      if (rt.table.length <= 1) return;
+      let combined = rt.table.slice(1).map((row, i) => ({row, vis: rt.rowVisibilities[i + 1]}));
+      combined.sort((a, b) => {
+        let av = a.row[colIdx] != null ? a.row[colIdx] : "";
+        let bv = b.row[colIdx] != null ? b.row[colIdx] : "";
+        let cmp = String(av).localeCompare(String(bv), undefined, {numeric: true, sensitivity: "base"});
+        return direction === "asc" ? cmp : -cmp;
+      });
+      for (let i = 0; i < combined.length; i++) {
+        rt.table[i + 1] = combined[i].row;
+        rt.rowVisibilities[i + 1] = combined[i].vis;
+      }
     }
   };
   return rt;
@@ -848,6 +896,7 @@ class App extends React.Component {
     super(props);
     this.onQueryAllChange = this.onQueryAllChange.bind(this);
     this.onQueryToolingChange = this.onQueryToolingChange.bind(this);
+    this.onShowLabelChange = this.onShowLabelChange.bind(this);
     this.onSelectHistoryEntry = this.onSelectHistoryEntry.bind(this);
     this.onClearHistory = this.onClearHistory.bind(this);
     this.onSelectSavedEntry = this.onSelectSavedEntry.bind(this);
@@ -874,6 +923,12 @@ class App extends React.Component {
   onQueryToolingChange(e) {
     let {model} = this.props;
     model.queryTooling = e.target.checked;
+    model.queryAutocompleteHandler();
+    model.didUpdate();
+  }
+  onShowLabelChange(e) {
+    let {model} = this.props;
+    model.ShowLabel = e.target.checked;
     model.queryAutocompleteHandler();
     model.didUpdate();
   }
@@ -1000,7 +1055,6 @@ class App extends React.Component {
   componentDidMount() {
     let {model} = this.props;
     let queryInput = this.refs.query;
-
     model.setQueryInput(queryInput);
 
     function queryAutocompleteEvent() {
@@ -1020,6 +1074,38 @@ class App extends React.Component {
         e.preventDefault();
         model.queryAutocompleteHandler({ctrlSpace: true});
         model.didUpdate();
+        return;
+      }
+      // Keyboard navigation for autocomplete (Tab/Shift+Tab to avoid conflicting with textarea cursor movement)
+      let results = model.autocompleteResults.results;
+      if (results.length === 0) return;
+      if (e.key == "Tab" && !e.ctrlKey) {
+        e.preventDefault();
+        if (e.shiftKey) {
+          model.autocompleteSelectedIndex = (model.autocompleteSelectedIndex - 1 + results.length) % results.length;
+        } else {
+          // Wrap around: last item → first item
+          model.autocompleteSelectedIndex = (model.autocompleteSelectedIndex + 1) % results.length;
+        }
+        model.didUpdate();
+      } else if ((e.key == "ArrowRight" || e.key == "ArrowDown") && model.autocompleteSelectedIndex >= 0) {
+        // Only intercept arrow keys when an autocomplete item is already focused, wrap at end
+        e.preventDefault();
+        model.autocompleteSelectedIndex = (model.autocompleteSelectedIndex + 1) % results.length;
+        model.didUpdate();
+      } else if ((e.key == "ArrowLeft" || e.key == "ArrowUp") && model.autocompleteSelectedIndex >= 0) {
+        // Only intercept arrow keys when an autocomplete item is already focused
+        e.preventDefault();
+        model.autocompleteSelectedIndex = (model.autocompleteSelectedIndex - 1 + results.length) % results.length;
+        model.didUpdate();
+      } else if (e.key == "Enter" && !e.ctrlKey && model.autocompleteSelectedIndex >= 0) {
+        e.preventDefault();
+        model.autocompleteClick(results[model.autocompleteSelectedIndex]);
+        model.didUpdate();
+      } else if (e.key == "Escape") {
+        model.autocompleteSelectedIndex = -1;
+        model.autocompleteResults = {...model.autocompleteResults, results: []};
+        model.didUpdate();
       }
     });
     addEventListener("keydown", e => {
@@ -1030,7 +1116,20 @@ class App extends React.Component {
       }
     });
 
-    this.scrollTable = initScrollTable(this.refs.scroller);
+    this.scrollTable = initScrollTable(this.refs.scroller, {
+      onHeaderCell: (colIdx, td) => {
+        let btn = document.createElement("button");
+        btn.className = "sort-btn";
+        let isSorted = model.sortColumn === colIdx;
+        btn.textContent = isSorted ? (model.sortDirection === "asc" ? " ▲" : " ▼") : " ⇅";
+        btn.title = "Sort by this column";
+        btn.addEventListener("click", e => {
+          e.stopPropagation();
+          model.sortBy(colIdx);
+        });
+        td.appendChild(btn);
+      }
+    });
     model.resultTableCallback = this.scrollTable.dataChange;
 
     let recalculateHeight = this.recalculateSize.bind(this);
@@ -1055,6 +1154,10 @@ class App extends React.Component {
   }
   componentDidUpdate() {
     this.recalculateSize();
+    let selectedEl = this.refs.selectedItem;
+    if (selectedEl) {
+      selectedEl.scrollIntoView({block: "nearest"});
+    }
   }
   recalculateSize() {
     // Investigate if we can use the IntersectionObserver API here instead, once it is available.
@@ -1086,6 +1189,11 @@ class App extends React.Component {
           " ",
           h("span", {}, "Use Tooling API?")
         ),
+        h("label", {title: ""},
+          h("input", {type: "checkbox", checked: model.ShowLabel, onChange: this.onShowLabelChange, disabled: model.queryAll}),
+          " ",
+          h("span", {}, "Show label?")
+        ),
         h("label", {},
           h("select", {value: JSON.stringify(model.selectedHistoryEntry), onChange: this.onSelectHistoryEntry, className: "query-history"},
             h("option", {value: JSON.stringify(null)}, "Query history"),
@@ -1110,8 +1218,13 @@ class App extends React.Component {
           h("span", {className: "autocomplete-results"},
             h("span", {}, model.autocompleteResults.title),
             " ",
-            model.autocompleteResults.results.map(r =>
-              h("span", {key: r.value}, h("a", {title: r.title, onClick: e => { e.preventDefault(); model.autocompleteClick(r); model.didUpdate(); }, href: "about:blank"}, `${r.value}_${r.title}`), " ")
+            model.autocompleteResults.results.map((r, idx) =>
+              h("span", {key: r.value, className: model.autocompleteSelectedIndex === idx ? "autocomplete-item autocomplete-selected" : "autocomplete-item", ref: model.autocompleteSelectedIndex === idx ? "selectedItem" : null},
+                h("a", {onClick: e => { e.preventDefault(); model.autocompleteClick(r); model.didUpdate(); }, href: "about:blank"},
+                  r.value,
+                  r.title && r.title !== r.value ? h("span", {className: "autocomplete-item-title"}, " (" + r.title + ")") : null
+                ),
+                " ")
             )
           ),
           h("a", {className: "char-btn", hidden: !model.autocompleteResults.sobjectName, href: model.showDescribeUrl(), title: "Show field info for the " + model.autocompleteResults.sobjectName + " object"}, "i"),
